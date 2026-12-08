@@ -17,16 +17,21 @@ const HOST = process.env.HOST || '0.0.0.0';
 const MIME = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.ico': 'image/x-icon',
+  '.csv': 'text/csv; charset=utf-8',
 };
 
-// 与附件 dist/lab.json 相同的延迟语义（毫秒）
+// 延迟语义（毫秒）：
+// - /data/old.json 330、/data/current.json 40：稳定复现逆序通知（父任务场景）
+// - /src/exporter.mjs 180：对齐附件 dist/lab.json，模拟高级导出资源的真实网络耗时
 const DELAY_MS = {
   '/data/old.json': 330,
   '/data/current.json': 40,
+  '/src/exporter.mjs': 180,
 };
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));

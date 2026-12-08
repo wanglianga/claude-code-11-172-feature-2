@@ -93,3 +93,11 @@ temp/
 *recording*.webm
 *recording*.mp4
 *trace*.jsonl
+
+# 本题（172-2）要求保留的真实验证证据：结构化报告、取消前后截图、真实下载 CSV
+!tests/report.json
+!tests/downloads/
+!tests/downloads/**
+!tests/screenshots/
+!tests/screenshots/**
+!tests/screenshots/*.png

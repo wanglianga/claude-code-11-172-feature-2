@@ -1,0 +1,289 @@
+{
+  "generatedAt": "2026-12-08T19:06:42.880Z",
+  "budgetBytes": 12288,
+  "coldOpen": {
+    "scripts": [
+      {
+        "url": "app.min.js",
+        "status": 200,
+        "bytes": 11884
+      }
+    ],
+    "networkBytes": 11884,
+    "inPagePerfBytes": 11884,
+    "budget": 12288
+  },
+  "d1GrantedNotExported": {
+    "scriptBytes": 11884,
+    "exporterLoaded": false
+  },
+  "d1FirstExport": {
+    "clickToReadyPageMs": 200,
+    "clickToReadyWallMs": 323,
+    "exporter": {
+      "url": "exporter.mjs",
+      "status": 200,
+      "bytes": 775
+    },
+    "newScriptRequests": 1
+  },
+  "d1Download": {
+    "filename": "export-D1.csv",
+    "path": "tests/downloads/export-D1.csv",
+    "content": "﻿device,title\r\nD1,测试\r\n"
+  },
+  "d2BeforeCancel": {
+    "hidden": false,
+    "hasHref": true,
+    "granted": true,
+    "seats": 1,
+    "blob": "blob:http://127.0.0.1:8123/74c11207-7ed6-4b4d-ac44-869555dbf8a5"
+  },
+  "d2AfterCancel": {
+    "hidden": true,
+    "hasHref": false,
+    "granted": false,
+    "seats": 1,
+    "oldTokenVerdict": {
+      "ok": false,
+      "reason": "bad-token"
+    },
+    "oldBlobFetch": "FETCH_REJECTED"
+  },
+  "d2ReexportDenied": {
+    "output": "D2 · 导出被拒绝（no-grant：无高级权限或已取消）",
+    "linkHidden": true,
+    "tokensBefore": 2,
+    "tokensAfter": 2
+  },
+  "d1ReExport": {
+    "hidden": false,
+    "download": "export-D1.csv",
+    "granted": true,
+    "filename": "export-D1.csv",
+    "content": "﻿device,title\r\nD1,测试\r\n"
+  },
+  "userPatterns": {
+    "editOnly": {
+      "scriptBytes": 11884,
+      "exporterLoaded": false,
+      "scripts": [
+        "app.min.js"
+      ]
+    },
+    "grantThenExport": {
+      "grantedNotExportedBytes": 11884,
+      "firstExportPageMs": 196,
+      "firstExportWallMs": 337,
+      "exporterBytes": 775
+    },
+    "grantThenLeave": {
+      "grantedNotExportedBytes": 11884,
+      "exporterLoaded": false,
+      "netNoExporter": true
+    }
+  },
+  "regression": {
+    "endState": {
+      "created": 26,
+      "dom": 18,
+      "pool": 8
+    },
+    "notify": {
+      "state": "released",
+      "epoch": 41,
+      "acceptedV41": true,
+      "rejectedV40": true
+    },
+    "stats": {
+      "total": 2400,
+      "occupied": 2399,
+      "released": 1,
+      "offline": 799
+    }
+  },
+  "passed": 36,
+  "failed": 0,
+  "checks": [
+    {
+      "name": "P0a 冷开+首编后实际加载的脚本响应体合计 ≤ 12KiB",
+      "ok": true,
+      "detail": "11884B（网络抓包）/ 页面 Performance API 11884B"
+    },
+    {
+      "name": "P0b 页面内 Performance API 口径同样 ≤ 12KiB",
+      "ok": true,
+      "detail": "11884B"
+    },
+    {
+      "name": "P0c 冷开只有一个核心脚本 app.min.js，无高级资源",
+      "ok": true,
+      "detail": "app.min.js"
+    },
+    {
+      "name": "P0d 基础编辑未触发 exporter.mjs 下载（懒加载隔离）",
+      "ok": true,
+      "detail": "exporter 未加载"
+    },
+    {
+      "name": "P0e 资源时序里也没有 exporter.mjs",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "P1a D1 基础保存标题“测试”成功",
+      "ok": true,
+      "detail": "titles.D1=测试"
+    },
+    {
+      "name": "P1b 获批本身不下载高级资源",
+      "ok": true,
+      "detail": "获批未导出时脚本传输=11884B"
+    },
+    {
+      "name": "P1c 升级不改变基础席位（D1 仍 1 席）",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "P1d 首次导出时才下载 exporter.mjs（且仅这一条新脚本请求）",
+      "ok": true,
+      "detail": "exporter=775B，新增脚本请求=1"
+    },
+    {
+      "name": "P1e 记录首次导出点击→可领取耗时",
+      "ok": true,
+      "detail": "页面口径 200ms，外挂墙钟 323ms（含 180ms 模拟延迟）"
+    },
+    {
+      "name": "P1f 真实下载的 CSV 文件名对应 D1",
+      "ok": true,
+      "detail": "export-D1.csv"
+    },
+    {
+      "name": "P1g CSV 内容包含设备 D1",
+      "ok": true,
+      "detail": "\"﻿device,title\\r\\nD1,测试\\r\\n\""
+    },
+    {
+      "name": "P1h CSV 内容包含已保存标题“测试”",
+      "ok": true,
+      "detail": "\"﻿device,title\\r\\nD1,测试\\r\\n\""
+    },
+    {
+      "name": "P1i CSV 含表头且为两行数据结构",
+      "ok": true,
+      "detail": "\"﻿device,title\\r\\nD1,测试\\r\\n\""
+    },
+    {
+      "name": "P2a D2 单独获批且不影响 D1 的高级权限",
+      "ok": true,
+      "detail": "{\"d1\":true,\"d2\":true}"
+    },
+    {
+      "name": "P2b 取消前 D2 领取入口有效（可见且有 blob 地址）",
+      "ok": true,
+      "detail": "{\"hidden\":false,\"hasHref\":true,\"granted\":true,\"seats\":1}"
+    },
+    {
+      "name": "P2c 取消后旧领取入口同时失效（隐藏且无 href）",
+      "ok": true,
+      "detail": "{\"hidden\":true,\"hasHref\":false}"
+    },
+    {
+      "name": "P2d 取消后旧令牌被吊销，claim 被拒绝",
+      "ok": true,
+      "detail": "{\"ok\":false,\"reason\":\"bad-token\"}"
+    },
+    {
+      "name": "P2e 取消后旧 blob: 地址已撤销，再次读取被拒绝",
+      "ok": true,
+      "detail": "FETCH_REJECTED"
+    },
+    {
+      "name": "P2f 取消不改变 D2 基础席位（仍 1 席）",
+      "ok": true,
+      "detail": "seats.D2=1"
+    },
+    {
+      "name": "P2g 取消后再次导出被拒绝（不签发新令牌、领取入口仍隐藏）",
+      "ok": true,
+      "detail": "D2 · 导出被拒绝（no-grant：无高级权限或已取消）"
+    },
+    {
+      "name": "P3a D2 取消高级后仍能保存基础编辑",
+      "ok": true,
+      "detail": "titles.D2=D2再编辑"
+    },
+    {
+      "name": "P3b 切回 D1 仍可导出并再次下载",
+      "ok": true,
+      "detail": "download=export-D1.csv，内容=\"﻿device,title\\r\\nD1,测试\\r\\n\""
+    },
+    {
+      "name": "P3c 全程 D1/D2 基础席位始终各 1 席",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "P4-1 只编辑用户：全程无高级资源，脚本传输即冷开核心",
+      "ok": true,
+      "detail": "11884B"
+    },
+    {
+      "name": "P4-2 获批即导出：记录点击→可领取耗时，且高级资源此时才加载",
+      "ok": true,
+      "detail": "页面 196ms / 墙钟 337ms，exporter=775B"
+    },
+    {
+      "name": "P4-3 获批后离开不导出：记录获批未导出传输量，且高级资源始终不加载",
+      "ok": true,
+      "detail": "获批但未导出实际传输=11884B（仅冷开核心，无 exporter）"
+    },
+    {
+      "name": "R1 冷开首屏 DOM 设备行 ≤ 100",
+      "ok": true,
+      "detail": "实际 18 行"
+    },
+    {
+      "name": "R2 首屏计数 2400 台",
+      "ok": true,
+      "detail": "2400 / 2400 台"
+    },
+    {
+      "name": "R3 “下一批”向后滚动且 DOM 行 ≤ 100",
+      "ok": true,
+      "detail": "top 0→1000，DOM=26"
+    },
+    {
+      "name": "R4 滚完全部 2400 台累计新建行 < 100（对象池复用）",
+      "ok": true,
+      "detail": "{\"created\":26,\"dom\":18,\"pool\":8}"
+    },
+    {
+      "name": "R5 “跳到末尾”可达 D2400",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "R6 键盘 ↑ 可选中设备",
+      "ok": true,
+      "detail": "选中 D2393"
+    },
+    {
+      "name": "R7 逆序通知：v41 接受、v40 拒绝，状态保持 released v41",
+      "ok": true,
+      "detail": "{\"state\":\"released\",\"epoch\":41,\"acceptedV41\":true,\"rejectedV40\":true}"
+    },
+    {
+      "name": "R8 筛选/筛掉全部不改实际席位（恒 2400）",
+      "ok": true,
+      "detail": "{\"total\":2400,\"occupied\":2399,\"released\":1,\"offline\":799}"
+    },
+    {
+      "name": "R9 客户端模拟体现确认后席位（已释放）",
+      "ok": true,
+      "detail": "D2399 的客户端席位：已释放（已释放，确认版本 v41）"
+    }
+  ]
+}

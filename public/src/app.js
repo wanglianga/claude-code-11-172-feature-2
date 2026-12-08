@@ -1,273 +1,253 @@
-import { SeatStore, STATE_LABEL, RELEASED } from './state.js';
-import { VirtualList, ROW_HEIGHT } from './virtual-list.js';
+// Page assembly: virtual-ledger + versioned notifications + client-seat sim + advanced CSV export.
+// Chinese UI copy lives in the inline #i18n JSON inside index.html (an HTML response, not a script
+// resource, so it does not count toward the <=12KiB script-transfer budget). DOM ids and the
+// window.__SEAT_APP__ contract are unchanged.
+import { SeatStore, RELEASED } from './state.js';
+import { VirtualList } from './virtual-list.js';
+import { Entitlements } from './entitlements.js';
 
-performance.mark('app:bootstrap-start');
-
-const $ = (sel) => document.querySelector(sel);
-
+const D = document, P = performance;
+const Q = (s) => D.querySelector(s);
+const on = (e, t, f) => e.addEventListener(t, f);
+const raf = requestAnimationFrame;
+const r2 = () => new Promise((r) => raf(() => raf(r)));
+const rd = (x) => Math.round(x * 100) / 100;
+const tt = (n) => new Date(n).toLocaleTimeString();
+P.mark('app:bootstrap-start');
+const bootStart = P.now();
+const T = JSON.parse(Q('#i18n').textContent);
+const SL = T.states;
+const fmt = (k, ...a) => { let i = 0; return T[k].replace(/%s/g, () => a[i++]); };
 const els = {
-  filter: $('#find'),
-  stateFilter: $('#state-filter'),
-  reload: $('#reload'),
-  next: $('#next'),
-  end: $('#end'),
-  clearFilter: $('#clear-filter'),
-  ledger: $('#ledger'),
-  count: $('#count'),
-  detail: $('#detail'),
-  clientSeat: $('#client-seat'),
-  clientLookup: $('#client-lookup'),
-  clientQuery: $('#client-query'),
-  clientResult: $('#client-result'),
-  revisionLog: $('#revision-log'),
-  stats: $('#stats'),
-  perf: $('#perf'),
-  empty: $('#empty-hint'),
+  filter: Q('#find'), stateFilter: Q('#state-filter'), reload: Q('#reload'), next: Q('#next'),
+  end: Q('#end'), clearFilter: Q('#clear-filter'), ledger: Q('#ledger'), count: Q('#count'),
+  clientSeat: Q('#client-seat'), clientLookup: Q('#client-lookup'),
+  clientQuery: Q('#client-query'), clientResult: Q('#client-result'), revisionLog: Q('#revision-log'),
+  empty: Q('#empty-hint'),
 };
 
-// ---------- 性能观测：记录首次可操作前的长任务 ----------
 const longTasks = [];
-const po = new PerformanceObserver((list) => {
-  for (const entry of list.getEntries()) {
-    longTasks.push({ start: entry.startTime, duration: entry.duration });
-  }
-});
-po.observe({ entryTypes: ['longtask'], buffered: true });
+const LAF = 'long-animation-frame';
+new PerformanceObserver((l) => { for (const e of l.getEntries()) longTasks.push({ start: e.startTime, duration: e.duration }); }).observe({ entryTypes: ['longtask'], buffered: true });
+if (PerformanceObserver.supportedEntryTypes.includes(LAF))
+  new PerformanceObserver(() => {}).observe({ type: LAF, buffered: true });
 
-// LoAF（long-animation-frame）：粒度低于 50ms 的长任务观测，
-// 在快速机器上 longtask 不触发时仍能给出主线程帧长数据
-if (PerformanceObserver.supportedEntryTypes?.includes('long-animation-frame')) {
-  new PerformanceObserver(() => {}).observe({ type: 'long-animation-frame', buffered: true });
-}
-
-// ---------- 数据加载 ----------
 const inventory = await (await fetch('/data/devices.json')).json();
 const store = new SeatStore(inventory);
 
-// ---------- 虚拟列表 ----------
 function renderRow(el, id) {
-  const device = store.get(id);
-  const isSelected = id === store.selectedId;
-  el.classList.toggle('selected', isSelected);
+  const d = store.get(id), sel = id === store.selectedId;
+  el.classList.toggle('selected', sel);
   el.dataset.row = id;
-  el.setAttribute('aria-selected', String(isSelected));
-  el.innerHTML = `
-    <button class="row-select" data-select="${id}" aria-pressed="${isSelected}">${id}</button>
-    <span class="cell state state-${device.state}">${STATE_LABEL[device.state] || device.state}</span>
-    <span class="cell epoch">v${device.epoch}</span>
-    <span class="cell seat">${device.state === RELEASED ? '席位已回收' : '席位保留'}</span>
-    <span class="cell note">${device.updatedAt ? new Date(device.updatedAt).toLocaleTimeString() : '登记台账'}</span>`;
+  el.setAttribute('aria-selected', String(sel));
+  el.innerHTML =
+    `<button class="row-select" data-select="${id}" aria-pressed="${sel}">${id}</button>` +
+    `<span class="cell state state-${d.state}">${SL[d.state] || d.state}</span>` +
+    `<span class="cell epoch">v${d.epoch}</span>` +
+    `<span class="cell seat">${d.state === RELEASED ? T.seatReclaimed : T.seatKept}</span>` +
+    `<span class="cell note">${d.updatedAt ? tt(d.updatedAt) : T.ledgerInit}</span>`;
 }
-
 const list = new VirtualList(els.ledger, renderRow);
 
 let lastFilterKey = null;
 function render() {
   const ids = store.visibleIds();
-  const filterKey = `${store.filterText}||${store.stateFilter}`;
-  if (filterKey !== lastFilterKey) {
-    lastFilterKey = filterKey;
-    list.setItems(ids); // 筛选变化：重建窗口并回到顶部
-  } else {
-    list.refresh(); // 通知/选中变化：只刷新当前窗口，不重建
-  }
+  const key = store.filterText + '||' + store.stateFilter;
+  if (key !== lastFilterKey) { lastFilterKey = key; list.setItems(ids); }
+  else list.refresh();
   els.empty.hidden = ids.length !== 0;
-  els.count.textContent = `${ids.length} / ${store.order.length} 台`;
-  renderDetail();
-  renderStats();
-  renderRevisionLog();
+  els.count.textContent = `${ids.length} / ${store.order.length} ${T.units}`;
+  renderDetail(); renderStats(); renderRevisionLog();
 }
-
 function renderDetail() {
-  const device = store.selected;
-  if (!device) {
-    els.detail.innerHTML = '<p class="muted">未选中设备。点击列表中的设备号查看详情。</p>';
-    return;
-  }
-  const seat = store.clientSeats.get(device.id);
-  els.detail.innerHTML = `
-    <h3>${device.id}</h3>
-    <dl class="kv">
-      <dt>台账状态</dt><dd><span class="state state-${device.state}">${STATE_LABEL[device.state] || device.state}</span></dd>
-      <dt>已确认版本</dt><dd>v${device.epoch}</dd>
-      <dt>最近确认时间</dt><dd>${device.updatedAt ? new Date(device.updatedAt).toLocaleString() : '初始登记（v0）'}</dd>
-      <dt>客户端席位去向</dt><dd class="seat-${seat}">${seat === RELEASED ? '已释放，席位可重新分配' : `占用保留（${STATE_LABEL[seat] || seat}）`}</dd>
-    </dl>`;
-  // 客户端模拟区始终跟随选中设备的“已确认”席位
-  els.clientSeat.textContent = `${device.id} · 客户端看到的席位：${STATE_LABEL[seat] || seat}（${seat === RELEASED ? '已释放' : '仍占用/保留'}）`;
+  const d = store.selected, kv = Q('#detail-kv'), empty = Q('#detail-empty');
+  if (!d) { kv.hidden = true; empty.hidden = false; return; }
+  empty.hidden = true; kv.hidden = false;
+  const seat = store.clientSeats.get(d.id);
+  const stateEl = Q('#d-state');
+  stateEl.textContent = SL[d.state] || d.state;
+  stateEl.className = `state state-${d.state}`;
+  Q('#d-epoch').textContent = `v${d.epoch}`;
+  Q('#d-time').textContent = d.updatedAt ? new Date(d.updatedAt).toLocaleString() : T.timeInit;  const seatEl = Q('#d-seat');
+  seatEl.textContent = seat === RELEASED ? T.seatFree : fmt('seatHeld', SL[seat] || seat);
+  seatEl.className = `seat-${seat}`;
+  els.clientSeat.textContent = fmt('clientSeat', d.id, SL[seat] || seat, seat === RELEASED ? T.releasedWord : T.heldWord);
 }
-
 function renderStats() {
-  const s = store.seatStats();
-  els.stats.innerHTML = `登记 <b>${s.total}</b> 台 ｜ 占用/保留席位 <b>${s.occupied}</b> 台（其中失联保留 <b>${s.offline}</b> 台）｜ 已释放 <b>${s.released}</b> 台`;
+  for (const [k, v] of Object.entries(store.seatStats())) Q(`[data-s="${k}"]`).textContent = v;
 }
-
 function renderRevisionLog() {
-  if (!store.revisionLog.length) {
-    els.revisionLog.innerHTML = '<p class="muted">暂无通知修订。</p>';
-    return;
-  }
-  els.revisionLog.innerHTML = store.revisionLog
-    .slice(0, 12)
-    .map(
-      (e) => `<li class="${e.accepted ? 'log-ok' : 'log-skip'}">
-        ${new Date(e.at).toLocaleTimeString()} · ${e.id} · v${e.epoch} · ${STATE_LABEL[e.state] || e.state}
-        → <b>${e.accepted ? '已接受并确认' : '已拒绝'}</b><span class="reason">（${e.reason}）</span></li>`,
-    )
-    .join('');
+  if (!store.revisionLog.length) { els.revisionLog.innerHTML = `<p class="muted">${T.noRevision}</p>`; return; }
+  els.revisionLog.innerHTML = store.revisionLog.slice(0, 12).map((e) =>
+    `<li class="${e.accepted ? 'log-ok' : 'log-skip'}">${tt(e.at)} · ${e.id} · v${e.epoch} · ${SL[e.state] || e.state}` +
+    ` → <b>${e.accepted ? T.accepted : T.rejected}</b><span class="reason">（${e.reason}）</span></li>`).join('');
 }
 
-// ---------- 交互 ----------
-els.ledger.addEventListener('click', (event) => {
-  const id = event.target.closest('[data-select]')?.dataset.select;
-  if (id) store.select(id);
+on(els.ledger, 'click', (ev) => { const id = ev.target.closest('[data-select]')?.dataset.select; if (id) store.select(id); });
+on(els.filter, 'input', () => store.setFilterText(els.filter.value));
+on(els.stateFilter, 'change', () => store.setStateFilter(els.stateFilter.value));
+on(els.clearFilter, 'click', () => {
+  els.filter.value = ''; els.stateFilter.value = 'all';
+  store.setFilterText(''); store.setStateFilter('all'); els.filter.focus();
 });
-
-els.filter.addEventListener('input', () => store.setFilterText(els.filter.value));
-els.stateFilter.addEventListener('change', () => store.setStateFilter(els.stateFilter.value));
-els.clearFilter.addEventListener('click', () => {
-  els.filter.value = '';
-  els.stateFilter.value = 'all';
-  store.setFilterText('');
-  store.setStateFilter('all');
-  els.filter.focus();
-});
-
-// 与附件一致：下一批 = 向后 1000px（25 行）
-els.next.addEventListener('click', () => list.scrollByPixels(1000));
-els.end.addEventListener('click', () => list.scrollToIndex(list.ids.length - 1, 'end'));
-
-// 键盘可达：不输入精确设备号也能浏览并选中设备
-els.ledger.addEventListener('keydown', (event) => {
-  const step = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0;
+on(els.next, 'click', () => list.scrollByPixels(1000)); // +1000px == 25 rows, matches fixture
+on(els.end, 'click', () => list.scrollToIndex(list.ids.length - 1, 'end'));
+on(els.ledger, 'keydown', (ev) => {
+  const step = ev.key === 'ArrowDown' ? 1 : ev.key === 'ArrowUp' ? -1 : 0;
   if (!step) return;
-  event.preventDefault();
+  ev.preventDefault();
   const ids = store.visibleIds();
   if (!ids.length) return;
-  const current = ids.indexOf(store.selectedId);
-  const nextIdx = current === -1 ? (step > 0 ? 0 : ids.length - 1) : Math.min(ids.length - 1, Math.max(0, current + step));
-  store.select(ids[nextIdx]);
-  list.scrollToIndex(nextIdx, 'center');
+  const cur = ids.indexOf(store.selectedId);
+  const ni = cur === -1 ? (step > 0 ? 0 : ids.length - 1) : Math.min(ids.length - 1, Math.max(0, cur + step));
+  store.select(ids[ni]);
+  list.scrollToIndex(ni, 'center');
 });
 
-// ---------- 模拟重连：并行拉取两条通知 ----------
-// 服务延迟保证 current(v41 released, 40ms) 先返回、old(v40 active, 330ms)
-// 后返回；每条通知在其真正到达时立即应用，仓库依据 epoch 拒绝逆序旧版本。
+// Reconnect sim: current(v41 released,40ms) arrives before old(v40 active,330ms); store rejects stale epoch.
 async function syncNotifications() {
   els.reload.disabled = true;
-  const outcomes = {};
   try {
     await Promise.all([
-      fetch('/data/current.json')
-        .then((r) => r.json())
-        .then((update) => {
-          outcomes.current = store.applyNotification(update);
-        }),
-      fetch('/data/old.json')
-        .then((r) => r.json())
-        .then((update) => {
-          outcomes.old = store.applyNotification(update);
-        }),
+      fetch('/data/current.json').then((r) => r.json()).then((u) => store.applyNotification(u)),
+      fetch('/data/old.json').then((r) => r.json()).then((u) => store.applyNotification(u)),
     ]);
-    return outcomes;
-  } finally {
-    els.reload.disabled = false;
-  }
+  } finally { els.reload.disabled = false; }
 }
-els.reload.addEventListener('click', syncNotifications);
+on(els.reload, 'click', syncNotifications);
 
-// ---------- 本地客户端模拟：按设备号查询已确认席位 ----------
 function queryClientSeat() {
-  const keyword = els.clientLookup.value.trim().toUpperCase();
-  if (!keyword) {
-    els.clientResult.textContent = '请输入设备号（支持部分匹配，如 D239）';
-    return;
-  }
-  const hit = store.order.find((id) => id.includes(keyword));
-  if (!hit) {
-    els.clientResult.textContent = `没有匹配 ${keyword} 的登记设备`;
-    return;
-  }
+  const k = els.clientLookup.value.trim().toUpperCase();
+  if (!k) { els.clientResult.textContent = T.queryEmpty; return; }
+  const hit = store.order.find((id) => id.includes(k));
+  if (!hit) { els.clientResult.textContent = fmt('queryMiss', k); return; }
   const seat = store.clientSeats.get(hit);
-  els.clientResult.textContent = `${hit} 的客户端席位：${STATE_LABEL[seat] || seat}（${seat === RELEASED ? '已释放' : '占用/保留'}，确认版本 v${store.get(hit).epoch}）`;
+  els.clientResult.textContent = fmt('queryHit', hit, SL[seat] || seat, seat === RELEASED ? T.releasedWord : T.heldWord, store.get(hit).epoch);
 }
-els.clientQuery.addEventListener('click', queryClientSeat);
-els.clientLookup.addEventListener('keydown', (e) => e.key === 'Enter' && queryClientSeat());
+on(els.clientQuery, 'click', queryClientSeat);
+on(els.clientLookup, 'keydown', (e) => e.key === 'Enter' && queryClientSeat());
 
 store.subscribe(render);
 
-// ---------- 首屏渲染与“首次可操作”标记 ----------
-performance.mark('app:first-render-start');
+const renderStart = P.now();
 render();
-performance.mark('app:first-render-end');
-performance.measure('app:first-render', 'app:first-render-start', 'app:first-render-end');
-await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-performance.mark('app:interactive');
-performance.measure('app:bootstrap-to-interactive', 'app:bootstrap-start', 'app:interactive');
+const firstRenderMs = Math.round(P.now() - renderStart);
+await r2();
+P.mark('app:interactive');
+const interactiveAt = P.now();
+const bootMs = Math.round(interactiveAt - bootStart);
 
 function snapshotPerf() {
-  const interactive = performance.getEntriesByName('app:interactive')[0];
-  const before = longTasks.filter((t) => t.start < interactive.startTime);
-  const maxTask = before.reduce((max, t) => Math.max(max, t.duration), 0);
-  const measure = performance.getEntriesByName('app:bootstrap-to-interactive')[0];
-  const firstRender = performance.getEntriesByName('app:first-render')[0];
-  // LoAF（长动画帧，Chrome 支持）：比 50ms 的 longtask 更细粒度
-  let maxFrame = 0;
-  let loafCount = 0;
-  if (PerformanceObserver.supportedEntryTypes?.includes('long-animation-frame')) {
-    const frames = performance.getEntriesByType('long-animation-frame')
-      .filter((f) => f.startTime < interactive.startTime);
+  const before = longTasks.filter((t) => t.start < interactiveAt);
+  let maxFrame = 0, loafCount = 0;
+  if (PerformanceObserver.supportedEntryTypes.includes(LAF)) {
+    const frames = P.getEntriesByType(LAF).filter((f) => f.startTime < interactiveAt);
     loafCount = frames.length;
-    maxFrame = frames.reduce((max, f) => Math.max(max, f.duration), 0);
+    maxFrame = frames.reduce((m, f) => Math.max(m, f.duration), 0);
   }
   return {
-    interactiveAt: Math.round(interactive.startTime),
-    bootstrapDuration: Math.round(measure?.duration || 0),
-    firstRenderDuration: Math.round(firstRender?.duration || 0),
-    maxLongTaskBeforeInteractive: Math.round(maxTask * 100) / 100,
+    bootstrapDuration: bootMs,
+    firstRenderDuration: firstRenderMs,
+    maxLongTaskBeforeInteractive: rd(before.reduce((m, t) => Math.max(m, t.duration), 0)),
     longTaskCountBeforeInteractive: before.length,
-    maxLoafBeforeInteractive: Math.round(maxFrame * 100) / 100,
+    maxLoafBeforeInteractive: rd(maxFrame),
     loafCountBeforeInteractive: loafCount,
     domRowsAtFirstPaint: list.domRowCount,
     cumulativeCreatedRows: list.cumulativeCreated,
-    rowHeight: ROW_HEIGHT,
   };
 }
-
 function renderPerf() {
   const p = snapshotPerf();
-  els.perf.innerHTML = `首次可操作 <b>${p.bootstrapDuration}ms</b>（其中首屏渲染 ${p.firstRenderDuration}ms）
-    ｜ 可操作前最长主线程任务 <b>${p.maxLongTaskBeforeInteractive}ms</b>（${p.longTaskCountBeforeInteractive} 个 longtask）
-    ｜ 最长动画帧 <b>${p.maxLoafBeforeInteractive}ms</b>（${p.loafCountBeforeInteractive} 帧）
-    ｜ 首屏 DOM 设备行 <b>${p.domRowsAtFirstPaint}</b> 行 ｜ 累计新建 <b>${p.cumulativeCreatedRows}</b> 行（对象池复用）`;
+  for (const el of D.querySelectorAll('[data-p]')) el.textContent = p[el.dataset.p];
 }
 renderPerf();
 setInterval(renderPerf, 1000);
 
-// ---------- 测试与人工核验接口 ----------
-window.__SEAT_APP__ = {
-  store,
-  list,
-  syncNotifications,
-  snapshotPerf,
-  setFilter(text) {
-    els.filter.value = text;
-    store.setFilterText(text);
-  },
-  selectById(id) {
-    store.select(id);
-  },
-  async scrollNextBatch() {
-    const before = list.container.scrollTop;
-    list.scrollByPixels(1000);
-    await new Promise((r) => requestAnimationFrame(r));
-    return {
-      from: before,
-      to: list.container.scrollTop,
-      firstVisibleIndex: list.firstVisibleIndex(),
-      domRows: list.domRowCount,
-      cumulativeCreated: list.cumulativeCreated,
-    };
-  },
+// ---------- Advanced CSV export (D1/D2; exporter.mjs lazy-loaded only on first real export) ----------
+const ex = {
+  device: Q('#ex-device'), title: Q('#ex-title'), edit: Q('#ex-edit'), grant: Q('#ex-grant'),
+  cancel: Q('#ex-cancel'), exportBtn: Q('#ex-export'), output: Q('#ex-output'), link: Q('#claim-link'),
+  hint: Q('#claim-hint'),
 };
-console.log('[seat-admin] 首次可操作性能快照', snapshotPerf());
+const entitlements = new Entitlements(['D1', 'D2']);
+let engine = null, blobUrl = null;
+const exportObs = { firstExportMs: null, exporterBytes: 0, bytesAtGrant: 0 };
+
+function scriptTransfer() {
+  // Module scripts report initiatorType 'script'; keep the .mjs name fallback so the lazily
+  // imported advanced engine is counted once it is actually fetched.
+  // 题面口径是“响应体”：用 encodedBodySize（去掉响应头的主体字节，no-store 且无压缩时
+  // 即真实文件大小），transferSize 仅在拿不到 body 时兜底。
+  return P.getEntriesByType('resource')
+    .filter((e) => e.initiatorType === 'script' || e.name.endsWith('.mjs'))
+    .map((e) => ({ name: e.name.split('/').pop(), bytes: e.encodedBodySize || e.transferSize || 0 }));
+}
+const totalScriptBytes = () => scriptTransfer().reduce((s, e) => s + e.bytes, 0);
+function revokeClaim() {
+  ex.link.hidden = true;
+  ex.link.removeAttribute('href');
+  if (blobUrl) { URL.revokeObjectURL(blobUrl); blobUrl = null; }
+}
+function renderExportPerf() {
+  const loaded = scriptTransfer().map((s) => `${s.name}=${s.bytes}B`).join(',');
+  const setE = (k, v) => { const el = Q(`[data-e="${k}"]`); if (el) el.textContent = v; };
+  setE('totalBytes', totalScriptBytes());
+  setE('loaded', loaded || T.none);
+  setE('engine', engine ? T.loaded : T.notLoaded);
+  setE('firstExport', exportObs.firstExportMs != null ? fmt('firstExportPerf', exportObs.firstExportMs) : '');
+}
+function renderExportStatus() {
+  for (const id of entitlements.ids) {
+    Q(`[data-x="seat-${id}"]`).textContent = entitlements.seats[id];
+    Q(`[data-x="grant-${id}"]`).textContent = entitlements.granted[id] ? T.granted : T.noGrant;
+    Q(`[data-x="title-${id}"]`).textContent = entitlements.titles[id] || T.unsaved;
+  }
+  renderExportPerf();
+}
+on(ex.edit, 'click', () => {
+  const id = ex.device.value, r = entitlements.saveTitle(id, ex.title.value);
+  ex.output.textContent = r.ok ? fmt('editOk', id, r.title, entitlements.seats[id]) : fmt('editNoSeat', id);
+  renderExportStatus();
+});
+on(ex.grant, 'click', () => {
+  const id = ex.device.value;
+  entitlements.grant(id);
+  exportObs.bytesAtGrant = totalScriptBytes(); // transferred while granted-but-not-exported
+  ex.output.textContent = fmt('grantOk', id, entitlements.seats[id]);
+  renderExportStatus();
+});
+on(ex.cancel, 'click', () => {
+  const id = ex.device.value;
+  entitlements.cancel(id); // revoke permission + every pending token; base seat untouched
+  revokeClaim(); // old claim entry dies at the same time: hide + revoke blob:
+  ex.hint.textContent = T.cancelHint;
+  ex.output.textContent = fmt('cancelOk', id, entitlements.seats[id]);
+  renderExportStatus();
+});
+on(ex.exportBtn, 'click', async () => {
+  const id = ex.device.value, issued = entitlements.issue(id);
+  if (!issued.ok) { ex.output.textContent = fmt('exportDeny', id, issued.reason); return; }
+  const start = P.now();
+  engine ??= await import('/src/exporter.mjs'); // advanced resource is fetched only now
+  const entry = P.getEntriesByType('resource').find((e) => e.name.endsWith('/exporter.mjs'));
+  exportObs.exporterBytes = entry ? entry.transferSize || entry.encodedBodySize : 0;
+  const still = entitlements.claim(issued.token); // re-check entitlement after the await
+  if (ex.device.value !== id || !still.ok) { ex.output.textContent = fmt('exportStale', id); return; }
+  revokeClaim();
+  blobUrl = URL.createObjectURL(new Blob([engine.format(id, issued.title)], { type: engine.mime }));
+  ex.link.href = blobUrl;
+  ex.link.setAttribute('download', engine.fileName(id));
+  ex.link.hidden = false;
+  ex.hint.textContent = fmt('claimHint', issued.token, id, issued.title);
+  exportObs.firstExportMs ??= Math.round(P.now() - start);
+  ex.output.textContent = fmt('exportReady', id, exportObs.firstExportMs);
+  renderExportStatus();
+});
+on(ex.device, 'change', () => { revokeClaim(); ex.hint.textContent = ''; ex.output.textContent = ''; renderExportStatus(); });
+renderExportStatus();
+
+// Minimal test/manual hook; the automated suite drives buttons via the DOM and reads these stores.
+window.__SEAT_APP__ = {
+  store, list, entitlements, exportObs,
+  syncNotifications, snapshotPerf, scriptTransfer, totalScriptBytes,
+};

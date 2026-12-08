@@ -10,7 +10,7 @@
 <main class="layout">
   <header class="page-head">
     <h1>软件席位 · 本地设备管理</h1>
-    <p id="stats" class="stats" aria-live="polite"></p>
+    <p id="stats" class="stats" aria-live="polite">登记 <b data-s="total">–</b> 台 ｜ 占用/保留席位 <b data-s="occupied">–</b> 台（其中失联保留 <b data-s="offline">–</b> 台）｜ 已释放 <b data-s="released">–</b> 台</p>
   </header>
 
   <section class="toolbar" aria-label="筛选与同步">
@@ -28,6 +28,42 @@
     </label>
     <button id="clear-filter" type="button">清除筛选</button>
     <button id="reload" type="button" class="primary">同步设备（模拟重连通知）</button>
+  </section>
+
+  <section class="export-panel" aria-label="高级 CSV 导出">
+    <div class="export-head">
+      <h2>高级 CSV 导出（席位客户端）</h2>
+      <p id="seat-info" class="seat-info" role="status">D1 1 席 · D2 1 席（升级/取消均不变）</p>
+    </div>
+    <div class="export-controls">
+      <label class="field">设备
+        <select id="ex-device">
+          <option value="D1">D1</option>
+          <option value="D2">D2</option>
+        </select>
+      </label>
+      <label class="field">标题
+        <input id="ex-title" value="测试" autocomplete="off">
+      </label>
+      <button id="ex-edit" type="button">保存编辑（基础）</button>
+      <button id="ex-grant" type="button" class="primary">确认升级（获批高级）</button>
+      <button id="ex-cancel" type="button">取消高级</button>
+      <button id="ex-export" type="button">导出 CSV（高级）</button>
+    </div>
+    <p id="ex-output" class="ex-output" role="status" aria-live="polite"></p>
+    <p class="claim-row">
+      <a id="claim-link" class="claim-link" hidden download>领取 CSV</a>
+      <span id="claim-hint" class="muted"></span>
+    </p>
+    <div id="ex-status" class="ex-status" aria-live="polite">
+      <div><b>D1</b>：基础席位 <span data-x="seat-D1">1</span> 席（恒定）｜<span data-x="grant-D1">无高级权限</span>｜标题“<span data-x="title-D1">未保存</span>”</div>
+      <div><b>D2</b>：基础席位 <span data-x="seat-D2">1</span> 席（恒定）｜<span data-x="grant-D2">无高级权限</span>｜标题“<span data-x="title-D2">未保存</span>”</div>
+    </div>
+    <details class="export-obs">
+      <summary>高级导出传输观测</summary>
+      <p id="ex-perf" class="perf">当前已加载脚本传输：<b data-e="totalBytes">0</b>B（<span data-e="loaded">无</span>）<br>
+        高级引擎 exporter.mjs：<b data-e="engine">未加载</b><span data-e="firstExport"></span></p>
+    </details>
   </section>
 
   <section class="list-panel">
@@ -52,7 +88,15 @@
   <section class="side">
     <div class="card">
       <h2>设备详情与选中行</h2>
-      <div id="detail"></div>
+      <div id="detail">
+        <p id="detail-empty" class="muted">未选中设备。点击列表中的设备号查看详情。</p>
+        <dl class="kv" id="detail-kv" hidden>
+          <dt>台账状态</dt><dd id="d-state"></dd>
+          <dt>已确认版本</dt><dd id="d-epoch"></dd>
+          <dt>最近确认时间</dt><dd id="d-time"></dd>
+          <dt>客户端席位去向</dt><dd id="d-seat"></dd>
+        </dl>
+      </div>
       <p id="client-seat" class="client-seat" role="status" aria-live="polite"></p>
     </div>
 
@@ -73,10 +117,32 @@
 
     <div class="card perf-card">
       <h2>浏览器性能观测</h2>
-      <p id="perf" class="perf" aria-live="off"></p>
+      <p id="perf" class="perf" aria-live="off">首次可操作 <b data-p="bootstrapDuration">–</b>ms（其中首屏渲染 <b data-p="firstRenderDuration">–</b>ms）
+        ｜ 可操作前最长主线程任务 <b data-p="maxLongTaskBeforeInteractive">–</b>ms（<b data-p="longTaskCountBeforeInteractive">–</b> 个 longtask）
+        ｜ 最长动画帧 <b data-p="maxLoafBeforeInteractive">–</b>ms（<b data-p="loafCountBeforeInteractive">–</b> 帧）
+        ｜ 首屏 DOM 设备行 <b data-p="domRowsAtFirstPaint">–</b> 行 ｜ 累计新建 <b data-p="cumulativeCreatedRows">–</b> 行（对象池复用）</p>
     </div>
   </section>
 </main>
-<script type="module" src="/src/app.js"></script>
+<script type="application/json" id="i18n">
+{
+  "states": {"active": "占用中", "known": "在线正常", "inactive": "失联（席位保留）", "released": "已释放"},
+  "seatKept": "席位保留", "seatReclaimed": "席位已回收", "ledgerInit": "登记台账",
+  "timeInit": "初始登记（v0）", "seatFree": "已释放，席位可重新分配", "seatHeld": "占用保留（%s）",
+  "clientSeat": "%s · 客户端看到的席位：%s（%s）", "releasedWord": "已释放", "heldWord": "仍占用/保留",
+  "noRevision": "暂无通知修订。", "accepted": "已接受并确认", "rejected": "已拒绝",
+  "units": "台", "queryEmpty": "请输入设备号（支持部分匹配，如 D239）", "queryMiss": "没有匹配 %s 的登记设备",
+  "queryHit": "%s 的客户端席位：%s（%s，确认版本 v%s）",
+  "granted": "高级已获批", "noGrant": "无高级权限", "unsaved": "未保存",
+  "none": "无", "loaded": "已加载", "notLoaded": "未加载",
+  "editOk": "%s · 基础保存 “%s”（席位 %s，未加载高级资源）", "editNoSeat": "%s · 无基础席位",
+  "grantOk": "%s · 已确认高级（基础席位仍为 %s）",
+  "cancelHint": "高级已取消，旧领取入口失效", "cancelOk": "%s · 已取消高级（基础席位 %s 仍可编辑）",
+  "exportDeny": "%s · 导出被拒绝（%s：无高级权限或已取消）", "exportStale": "%s · 导出已作废（资格变更）",
+  "exportReady": "%s · 可领取（点击→可领取 %sms）", "claimHint": "令牌 %s，文件对应 %s / “%s”",
+  "firstExportPerf": " ｜ 首次导出点击→可领取 %sms"
+}
+</script>
+<script type="module" src="/app.min.js"></script>
 </body>
 </html>

@@ -1,15 +1,19 @@
 {
   "name": "seat-admin-172",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
-  "description": "软件席位管理与客户端模拟页面（虚拟滚动 + 版本化通知修订）",
+  "description": "软件席位管理与客户端模拟（虚拟滚动 + 版本化通知 + 懒加载高级 CSV 导出）",
   "type": "module",
   "scripts": {
     "start": "node server.js",
+    "build": "node scripts/build.mjs",
     "test": "node tests/run-browser-tests.cjs"
   },
   "engines": {
     "node": ">=20"
   },
-  "license": "MIT"
+  "license": "MIT",
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  }
 }

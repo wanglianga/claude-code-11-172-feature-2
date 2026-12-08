@@ -1,4 +1,6 @@
-# 零运行时依赖的静态/模拟服务，仅需 Node 基础镜像
+# 运行时零第三方依赖的静态/模拟服务，仅需 Node 基础镜像。
+# 构建期压缩产物 public/app.min.js 已随仓库提交（由 scripts/build.mjs + devDependency esbuild
+# 在本地生成），因此镜像内无需 npm install、无需联网；高级引擎 exporter.mjs 由浏览器按需懒加载。
 FROM node:22-alpine
 
 WORKDIR /app

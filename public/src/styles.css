@@ -34,8 +34,9 @@ body {
 .stats { margin: 0; color: var(--muted); }
 .layout > .page-head,
 .layout > .toolbar,
-.layout > .list-panel { grid-column: 1; }
-.layout > .side { grid-column: 2; grid-row: 1 / span 4; }
+.layout > .list-panel,
+.layout > .export-panel { grid-column: 1; }
+.layout > .side { grid-column: 2; grid-row: 1 / span 5; }
 
 .toolbar {
   display: flex;
@@ -159,3 +160,27 @@ button:disabled { opacity: .6; cursor: default; }
   .layout { grid-template-columns: 1fr; }
   .layout > .side { grid-column: 1; grid-row: auto; }
 }
+
+/* 高级 CSV 导出面板 */
+.export-panel {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 14px;
+}
+.export-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.export-head h2 { margin: 0 0 8px; font-size: 16px; }
+.seat-info { margin: 0 0 8px; color: var(--ok); font-weight: 600; font-size: 13px; }
+.export-controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; }
+.ex-output { min-height: 22px; font-weight: 600; margin: 10px 0 4px; }
+.claim-row { display: flex; align-items: center; gap: 12px; margin: 4px 0; }
+.claim-link {
+  display: inline-block; padding: 8px 14px; border-radius: 8px;
+  background: var(--ok); color: #fff; text-decoration: none; font-weight: 600;
+}
+.claim-link[hidden] { display: none; }
+.ex-status { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; font-size: 13px; }
+.ex-status > div { padding: 6px 8px; border-radius: 6px; background: #f5f7fb; border: 1px solid var(--line); }
+.export-obs { margin-top: 10px; }
+.export-obs summary { cursor: pointer; color: var(--muted); font-size: 13px; }
+.export-obs .perf { font-size: 12.5px; margin-top: 6px; }
